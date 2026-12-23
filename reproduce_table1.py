@@ -1,0 +1,155 @@
+"""Rebuild TVT Table I at 800 coded bits per report from the archived indoor runs."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+from reference.data import bracket, interpolate, load_curves
+from reference.ue_cost import ntc, refiner, csi
+
+S, M, BITS = 16, 128, 800
+N = S * M
+RATE = BITS / (N // 2)
+GROUPS = ("network", "gmtc", "refiner", "sampler")
+SCHEMES = {
+    "gm128": ("GMTC, K=128", 128),
+    "gm256": ("GMTC, K=256", 256),
+    "ntc": ("NTC Multi-Rate", 0),
+    "full100": ("CsiCoGen (T100)", 0),
+    "full200": ("CsiCoGen (T200)", 0),
+    "ra64": ("RA-NTC, K=64", 64),
+    "ra128": ("RA-NTC, K=128", 128),
+}
+
+CSI_STEPS = {"full100": 100, "full200": 200}
+
+
+def gmtc(k, key, data):
+    sk = S * k
+    d = dict(residual_subtraction=N, dense_projections_mac=2 * sk * M * M)
+    if key in ("ra64", "ra128"):
+        # Reuse all KLT projections. Inverse clipped spectra and log sums are
+        # rate-specific constants. Apply the model prior before top-k.
+        d.update(square_and_matmul=3 * sk * M, score=3 * sk, std_sqrt=N)
+        # For each refined candidate, u=max(v,theta) and
+        # score=.5*sum(log(u)+z**2/u)-log p. Drop the common log(theta)
+        # term. Five operations per coordinate, M-1 additions per segment,
+        # then one multiplication and one subtraction per segment.
+        d.update(
+            label_cdf=5 * sk - S,
+            gaussian_rescore=4 * (6 * N + S),
+            iwf_water_filling=4 * N,
+            iwf_nearest_entropy=4 * N,
+        )
+    else:
+        d.update(square_divide_sum=sk * (3 * M - 1), score=3 + k + 3 * sk, std_sqrt=N)
+    d.update(quantization=6 * data["active"], logarithmic_tail=6 * data["tail"])
+    return d
+
+
+def table_row(key, rows):
+    name, k = SCHEMES[key]
+    stand = key.startswith("gm")
+    adapt = key in ("ra64", "ra128")
+    multi = key == "ntc"
+    ops = {g: {} for g in GROUPS}
+    par = {}
+    sample = {}
+    lo, hi, w = bracket(rows, BITS, "bits")
+    operating = dict(bracket=[lo, hi], upper_weight=w, nmse_db=interpolate(rows, BITS, "bits"))
+    if key in CSI_STEPS:
+        ops.update(csi.count(CSI_STEPS[key]))
+        par.update(csi.csicogen()[0])
+    elif not stand:
+        ops["network"] = ntc.count(multi)
+        spec = (96, 2, 8, False) if multi else (48, 1, 6, True)
+        par.update(ntc.ntc(*spec)[0])
+        # Python scalar scale computation in the four UE Swin blocks.
+        ops["network"]["swin.scale_pow"] = 4
+        ny = 64 * (96 if multi else 48)
+        ops["network"]["cdf.y_keys"] = 4 * ny
+        ops["network"]["cdf.shift"] = 2
+        if multi:
+            # Level 1 uses floor((centered + 0.5)/step)
+            # and level 0 uses round(centered/step). Only the extra offset changes
+            # the total. Prepared step values are constants at each rate.
+            assert [r["setting"] for r in operating["bracket"]] == [1.0, 0.0]
+            coarse = 1.0 - operating["upper_weight"]
+            ops["network"]["y.round"] = ny * (1.0 - coarse)
+            ops["network"]["y.floor"] = ny * coarse
+            ops["network"]["y.offset"] = ny * coarse
+    if k:
+        par["dictionary"] = k * (M * M + M + 1)
+        sample = {
+            name: interpolate(rows, BITS, "bits", name) / 20000 for name in ("active", "tail")
+        }
+        ops["gmtc"] = gmtc(k, key, sample)
+        if adapt:
+            ops["refiner"] = refiner.count(k)
+            par.update(refiner.parameter_counts(k))
+    costs = {g: sum(ops[g].values()) for g in GROUPS}
+    return dict(
+        key=key,
+        scheme=name,
+        ue_parameters=sum(par.values()),
+        parameter_counts=par,
+        ue_flops=costs,
+        total_ue_flops=sum(costs.values()),
+        sample_counts=sample,
+        operating_point=operating,
+        terms=ops,
+    )
+
+
+def compute():
+    curves = load_curves()
+    return [table_row(key, curves[key]) for key in SCHEMES]
+
+
+def export(output):
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    rows = compute()
+    trace = output.with_name(output.stem + "_trace.json")
+    trace.write_text(
+        json.dumps(
+            dict(
+                source="Archived COST2100 indoor measurements",
+                bits_per_report=BITS,
+                bpc=RATE,
+                rows=rows,
+            ),
+            indent=2,
+        )
+        + "\n",
+        encoding="utf8",
+    )
+    with output.open("w", encoding="utf8", newline="") as fp:
+        writer = csv.writer(fp, lineterminator="\n")
+        writer.writerow(
+            [
+                "scheme",
+                "parameters_M",
+                "network_GFLOPs",
+                "GMTC_GFLOPs",
+                "refiner_GFLOPs",
+                "sampler_GFLOPs",
+                "total_UE_GFLOPs",
+            ]
+        )
+        for row in rows:
+            parts = [row["ue_flops"][group] for group in GROUPS]
+            writer.writerow(
+                [row["scheme"], f"{row['ue_parameters']/1e6:.3f}"]
+                + [f"{v/1e9:.4f}" for v in parts + [row["total_ue_flops"]]]
+            )
+    return output, trace
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("results/table1.csv"))
+    args = parser.parse_args()
+    for path in export(args.output):
+        print(path)

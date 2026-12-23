@@ -1,0 +1,20 @@
+{
+  "DATA_Htrainin.mat": {
+    "n": 100000,
+    "project_file_sha256": "3a06b1218758967bd5f963b020bfbb220c4ba0369d47490bcac2378f1f6660af",
+    "official_file_sha256": "db9d232fc347178c596653a8c0402956517353fbfa1d6d0eae8041cb3c95e2c2",
+    "dataset_revision": "c2607f80f36f61fec1e8495e2fb11e4ccc4da7de"
+  },
+  "DATA_Hvalin.mat": {
+    "n": 30000,
+    "project_file_sha256": "99629b799cbb1083fd8aacf5edfc328d1b97c28755919617ea57fe1a6ba16e12",
+    "official_file_sha256": "aee1fc970466c198d69eca745b1fd3545b729576da728b52391a62299a3e72ed",
+    "dataset_revision": "c2607f80f36f61fec1e8495e2fb11e4ccc4da7de"
+  },
+  "DATA_Htestin.mat": {
+    "n": 20000,
+    "project_file_sha256": "8caa941fe0cdcbcf2c2d3ac6059f30bfdd16b9c5b9b461fa727b2c3a3256dbae",
+    "official_file_sha256": "9740d1f57a03cb11b6d325aebb8f90fe175a5e7f80ef081817497931ce364c75",
+    "dataset_revision": "c2607f80f36f61fec1e8495e2fb11e4ccc4da7de"
+  }
+}

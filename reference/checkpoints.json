@@ -1,0 +1,52 @@
+{
+  "k64": {
+    "joint_epoch": 400,
+    "prior_epoch": 100,
+    "variance_epoch": 97,
+    "finetune_epoch": 14,
+    "training_targets_bpc": [
+      0.4,
+      0.85,
+      1.3,
+      1.75,
+      2.2
+    ],
+    "training_mu": [
+      2.1709892694596516e-05,
+      1.3747376395060639e-06,
+      2.7978181101928306e-07,
+      8.180038505973987e-08,
+      2.9555878269329502e-08
+    ],
+    "sha256": {
+      "base": "bdb4399b4a8f8b0a3b68ccd707e8dad5c5ee767975258e210f3ccd3b06343f52",
+      "dictionary": "6b0730190b0d4074fa49e4da4701dba38222005062fb508a8a42c34ad274e0d2",
+      "refiner": "d004d65ab1bbe186dcf4792bb7d134568c8c1fc74b4c1f9704f8269a22cf89e8"
+    }
+  },
+  "k128": {
+    "joint_epoch": 600,
+    "prior_epoch": 100,
+    "variance_epoch": 98,
+    "finetune_epoch": 16,
+    "training_targets_bpc": [
+      0.4,
+      0.85,
+      1.3,
+      1.75,
+      2.2
+    ],
+    "training_mu": [
+      2.0558075441944516e-05,
+      1.2082876246394003e-06,
+      2.374578397056356e-07,
+      6.813102010488752e-08,
+      2.4667849092705474e-08
+    ],
+    "sha256": {
+      "base": "1f8db1e9370d7c5f2bf53c8492a1efe0c2ffde0f6ad4e5e93825f1c9a3000e48",
+      "dictionary": "81562bef8c5a0f74765ef50e256817f79031fe1d1d0aa18ec2792e22ffd8e813",
+      "refiner": "47b50f9aaf42504ffd057ad991e05631d10ff9007d8334a8c3ce5e19445b5478"
+    }
+  }
+}
