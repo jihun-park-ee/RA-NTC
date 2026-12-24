@@ -26,6 +26,7 @@ wandb/
 *.pickle
 *.npy
 *.npz
+!/reference/covariance.npz
 *.mat
 *.bin
 *.log

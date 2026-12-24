@@ -17,11 +17,28 @@ the decoded base, shared water level and transmitted index.
 
 <p align="center"><img src="docs/indoor.png" width="610" alt="COST2100 indoor NMSE versus measured bits per complex dimension for RA-NTC and the comparison methods"></p>
 
+## How joint learning changes the residual
+
+**Additional analysis · COST2100 indoor, K = 128.** The left panel shows
+the input CSI. The other columns compare the same NTC before and after
+joint training with the residual GMM. All five maps use the same color scale.
+
+<p align="center"><img src="docs/covariance.png" width="880" alt="Covariance magnitude for the input CSI, the pretrained and jointly trained bases, and their residuals. After joint learning, the residual has weaker covariance outside the four diagonal blocks."></p>
+
+Across 20,000 test reports, the relative error in the base covariance
+decreases from **11.61% to 10.30%**. In the bottom row, the residual
+retains four distinct diagonal blocks while the surrounding entries
+weaken. The ratio of the off-block to total residual covariance norm
+falls from **11.06% to 4.11%**.
+
+[Coordinate pairing, metric definitions and reproduction instructions](docs/covariance.md)
+
 ## What you can run
 
 | Goal | Entry point | Inputs |
 | --- | --- | --- |
 | Regenerate Fig. 1 and Table I | [Results](docs/results.md) | Included measurement CSV and FLOP calculations |
+| Reproduce the covariance maps | [Covariance analysis](docs/covariance.md) | Included matrices or the two NTC checkpoints and indoor test data |
 | Train and decode a small example | `python demo.py` | Synthetic CSI generated on CPU |
 | Train the base and residual GMM | [Joint training](docs/joint.md) | COST2100 indoor training and validation sets |
 | Train the conditional refiner | [Refiner training](docs/refiner.md) | Selected base and dictionary, training and validation sets |
@@ -117,7 +134,7 @@ and normalizes each sample to unit Frobenius norm.
 | --- | ---: | --- |
 | DATA_Htrainin.mat | 100,000 | Base and refiner training, training levels |
 | DATA_Hvalin.mat | 30,000 | Model selection and evaluation levels |
-| DATA_Htestin.mat | 20,000 | Final RD evaluation only |
+| DATA_Htestin.mat | 20,000 | Final RD evaluation and covariance analysis |
 
 Download `ntc_lambda2.pt` from **Releases** to the repository root.
 See [checkpoint verification](docs/weights.md). The following example runs
