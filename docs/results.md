@@ -11,7 +11,8 @@ python reproduce_fig1.py --out results/fig1
 python reproduce_table1.py --output results/table1.csv
 ~~~
 
-The figure script writes `RDplot.pdf`, `RDplot.png` and `summary.json`. It plots
+The figure script writes `RDplot.pdf`, `RDplot.png` and
+[`summary.json`](../reference/fig1_summary.json). It plots
 all measured points as connected lines, with a subset marked to reduce overlap.
 The main axes cover 0.4–2.25 bpc and −48.8 to −8.7 dB. The inset covers
 1.905–2.235 bpc and −47.9 to −43.1 dB. Each line ends at the last measurement.
@@ -24,7 +25,11 @@ parameters from the network dimensions, the measured rates and the quantizer
 counts. It writes the [rounded table](../reference/table1.csv) as CSV, the equivalent
 LaTeX table in `table1.tex` and `table1_trace.json`, which includes
 unrounded costs by operation, parameter counts, bracketing measurements, weights
-for interpolation, and NMSE at 800 bits per report. Zero denotes an absent term.
+for interpolation, and NMSE at 0.8 bpc. Zero denotes an absent FLOP term.
+[`table1_rates.csv`](../reference/table1_rates.csv) gives the lower and upper
+measured rates, the weight on the upper point, and the unrounded NMSE, total
+UE GFLOPs and gains for both RA-NTC models. A positive gain means that
+RA-NTC has lower NMSE than the method in that row.
 The measured curves do not depend on the operation count model.
 
 ## Reading the measurements
@@ -55,7 +60,7 @@ refined curves and the unrefined RD curve include base-only anchors.
 - `mu` records the operating water level when available. `active` and `tail` are
   totals over the full test set for active quantized coefficients and the subset
   in outer bins. Blank cells mean unavailable or inapplicable. For standalone
-  GMTC only the two measurements bracketing 800 bits contain these counts.
+  GMTC only the two measurements bracketing 0.8 bpc contain these counts.
 
 ## What to check
 
@@ -65,8 +70,8 @@ refined curves and the unrefined RD curve include base-only anchors.
 | RD over MAP at 0.4 bpc, K=128 without refinement | 2.97 dB |
 | Rate at −42.2 dB, K=128 without and with refinement | 1.718 and 1.628 bpc |
 | NMSE at 2.2 bpc, K=128 without and with refinement | −46.24 and −47.35 dB |
-| K=64 RA-NTC over K=256 GMTC at 800 bits | 2.82 dB |
-| K=128 RA-NTC over K=256 GMTC at 800 bits | 3.45 dB |
+| K=64 RA-NTC over K=256 GMTC at 0.8 bpc | 2.81 dB |
+| K=128 RA-NTC over K=256 GMTC at 0.8 bpc | 3.43 dB |
 
 ## UE operation model
 
@@ -81,26 +86,34 @@ The RA-NTC UE includes local base reconstruction. It evaluates dense projections
 in 16 segments of 128 real coordinates and refines the four leading candidates
 per segment. Only the selected component incurs quantization. The UE cost files
 in [reference/ue_cost](../reference/ue_cost) implement the operation counts.
-Variable costs use interpolation against measured bits at 800 bits, or
-0.78125 bpc. The [UE accounting notes](../reference/ue_cost/README.md)
+Rate-dependent FLOPs use the same interpolation weights as NMSE at
+0.8 bpc. The [UE accounting notes](../reference/ue_cost/README.md)
 give the execution path and FLOP terms, including an optional check
 against the official CsiCoGen encoder.
 
-### Indoor comparison at 800 coded bits per CSI
+### Indoor comparison at 0.8 bpc
+
+For 1,024 complex coefficients, 0.8 bpc corresponds to 819.2 coded bits
+per report on average. Each curve brackets that rate. We interpolate NMSE
+in dB before computing and rounding the differences.
 
 | Scheme | Bracket in bits | NMSE (dB) | UE GFLOPs | Gain of RA-NTC K=128 (dB) |
 | --- | ---: | ---: | ---: | ---: |
-| CsiCoGen (D10/F200) | 712–896 | −17.51 | 14.0577 | 14.09 |
-| CsiCoGen (D20/F200) | 760–848 | −20.28 | 27.9020 | 11.32 |
-| RA-NTC, K=128 | 714.9412–970.8740 | −31.60 | 0.1414 | — |
+| GMTC, K=128 | 773.5976–1028.8908 | −27.72 | 0.0679 | 4.17 |
+| GMTC, K=256 | 775.8592–1032.1276 | −28.46 | 0.1358 | 3.43 |
+| NTC Multi-Rate | 791.5048–826.5344 | −27.72 | 0.2302 | 4.18 |
+| CsiCoGen (D10/F200) | 712–896 | −17.81 | 14.0577 | 14.09 |
+| CsiCoGen (D20/F200) | 760–848 | −20.45 | 27.9020 | 11.44 |
+| RA-NTC, K=64 | 713.8940–970.5768 | −31.27 | 0.1073 | 0.63 |
+| RA-NTC, K=128 | 714.9412–970.8740 | −31.90 | 0.1414 | — |
 
-The values at 800 bits are interpolated. Both CsiCoGen configurations
-compute all 200 indices before transmitting a prefix. The packet length
+Both CsiCoGen configurations compute all 200 indices before transmitting
+a prefix. The packet length
 is `8L + 8` bits for `L` indices, including arithmetic termination and byte
-padding. The measured prefixes around 800 bits are 88 and 111 for D10/F200
-and 94 and 105 for D20/F200. The two schedules use the same indoor model. Increasing the denoiser calls from 10 to 20 improves NMSE by
-2.77 dB at an additional 13.8443 GFLOPs per CSI. All differences are
-computed before rounding.
+padding. The measured prefixes around 0.8 bpc are 88 and 111 for D10/F200
+and 94 and 105 for D20/F200. The two schedules use the same indoor model.
+Increasing the denoiser calls from 10 to 20 improves NMSE by 2.65 dB
+at an additional 13.8443 GFLOPs per CSI.
 
 See the [official code, indoor checkpoint and prefix evaluation](csicogen.md)
 for details. Shared codebooks are excluded from the learned parameters.

@@ -70,7 +70,7 @@ over 256 vectors of length 2,048 and 199 state transitions. At timestep
 zero, the [sampler](https://github.com/CsiCoGen/CsiCoGen/blob/448713ebbab54c42f182bec719be03be2a7137ae/modules/csicogen_codec.py#L168-L185)
 returns the prediction directly, so the last index is never transmitted.
 The [Table I calculation](../reference/ue_cost/README.md) counts this full
-UE run at every rate, including 800 bits.
+UE run at every rate, including 0.8 bpc.
 
 The [decoder snapshot](https://github.com/CsiCoGen/CsiCoGen/blob/448713ebbab54c42f182bec719be03be2a7137ae/modules/csicogen_codec.py#L389-L415)
 at timestep `t` records the clean-channel prediction **before** the index
@@ -99,13 +99,15 @@ bits. The receiver knows the operating point. The total over the test set
 is `20000*(8*L + 8)` bits. Divide by `20000*1024` to obtain bpc. At the
 last point, 1,592 raw index bits become 1,600 transmitted bits per CSI.
 
-At 800 bits per CSI (0.78125 bpc), `L = 99` falls between measured prefixes
-in both configurations. The Indoor comparisons use linear interpolation of
-NMSE in dB between neighboring measured rates for each method. Gains are
-calculated before rounding. No comparison extrapolates beyond measured rates.
+With 1,024 complex coefficients per CSI report, 0.8 bpc corresponds to
+819.2 coded bits per report on average. This comparison rate falls between
+the measurements for prefixes of 88 and 111 indices for D10/F200 and
+94 and 105 indices for D20/F200. We interpolate NMSE in dB linearly between
+the two measured rates bracketing 0.8 bpc for each method and compute gains
+before rounding.
 
-| Indoor method | Bracketing rates (bits/CSI) | NMSE at 800 bits (dB) | Gain of RA-NTC, K = 128 (dB) |
+| Indoor method | Bracketing rates (bits/CSI) | NMSE at 0.8 bpc (dB) | Gain of RA-NTC, K = 128 (dB) |
 |---|---:|---:|---:|
-| CsiCoGen (D10/F200) | 712 and 896 | −17.51 | 14.09 |
-| CsiCoGen (D20/F200) | 760 and 848 | −20.28 | 11.32 |
-| RA-NTC, K = 128 | 714.9412 and 970.8740 | −31.60 | — |
+| CsiCoGen (D10/F200) | 712 and 896 | −17.81 | 14.09 |
+| CsiCoGen (D20/F200) | 760 and 848 | −20.45 | 11.44 |
+| RA-NTC, K = 128 | 714.9412 and 970.8740 | −31.90 | — |

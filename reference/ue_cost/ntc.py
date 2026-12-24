@@ -69,7 +69,7 @@ def count(multi=False) -> dict[str, int]:
     f["hs.floor_bound"] = ny
 
     # Fine and native levels use round. The extra offset and floor for a coarse
-    # level are handled by the caller before interpolation at 800 bits/CSI.
+    # level are handled by the caller before interpolation at the target rate.
     f["y.center"] = ny
     f["y.divide_step"] = ny
     f["y.round"] = ny

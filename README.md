@@ -106,8 +106,11 @@ python reproduce_table1.py
 ~~~
 
 The scripts read the [indoor measurements](reference/indoor.csv) and generate
-`results/fig1/RDplot.pdf`, a PNG preview, a numerical summary,
+`results/fig1/RDplot.pdf`, a PNG preview, a [numerical summary](reference/fig1_summary.json),
 `results/table1.csv`, a LaTeX table and a calculation trace.
+Fig. 1 and Table I share a comparison point of **0.8 bpc** (819.2 coded bits
+per CSI report on average). The [seven-method comparison](reference/table1_rates.csv)
+includes the two measured rates used for each interpolation.
 See the [CsiCoGen evaluation protocol](docs/csicogen.md) for the official
 code, indoor checkpoint and arithmetic-coded prefix lengths.
 
@@ -117,11 +120,13 @@ code, indoor checkpoint and arithmetic-coded prefix lengths.
 | RD selection gain over MAP at 0.4 bpc, same K=128 model without refinement | 2.97 dB |
 | Rate at −42.2 dB, K=128 before and after refinement | 1.718 → 1.628 bpc |
 | NMSE at 2.2 bpc, K=128 with refinement | −47.35 dB |
-| RA-NTC K=128 over CsiCoGen (D10/F200) at 800 bits | 14.09 dB |
-| RA-NTC K=128 over CsiCoGen (D20/F200) at 800 bits | 11.32 dB |
+| RA-NTC K=64 over GMTC K=256 at 0.8 bpc | 2.81 dB |
+| RA-NTC K=128 over GMTC K=256 at 0.8 bpc | 3.43 dB |
+| RA-NTC K=128 over CsiCoGen (D10/F200) at 0.8 bpc | 14.09 dB |
+| RA-NTC K=128 over CsiCoGen (D20/F200) at 0.8 bpc | 11.44 dB |
 
-These values use interpolation between adjacent measurements within the
-common rate or distortion range. See [results and baseline sources](docs/results.md).
+Gains use unrounded NMSE values interpolated in dB between adjacent
+measurements within the common rate range. See [results and baseline sources](docs/results.md).
 
 ## Train on COST2100 indoor
 

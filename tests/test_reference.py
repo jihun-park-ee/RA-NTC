@@ -8,7 +8,7 @@ import pytest
 import reproduce_fig1
 import reproduce_table1
 from reference.ue_cost import csi
-from reference.data import CSV_PATH, bracket, interpolate, load_curves, summary
+from reference.data import COMPARISON_BPC, CSV_PATH, MEAN_BITS, bracket, interpolate, load_curves, summary
 
 
 def test_fig1_readouts():
@@ -20,6 +20,9 @@ def test_fig1_readouts():
     assert round(metrics["RD_over_MAP_gain_dB_at_0.4_bpc"], 2) == 2.97
     assert round(metrics["ra128_NMSE_dB_at_0.4_bpc"], 2) == -23.68
     assert round(metrics["refiner_saving_percent_at_minus_42.2_dB"], 2) == 5.23
+    assert metrics["comparison_bpc"] == COMPARISON_BPC == 0.8
+    assert metrics["mean_bits_per_report"] == MEAN_BITS == 819.2
+    assert metrics == json.loads(CSV_PATH.with_name("fig1_summary.json").read_text(encoding="utf-8"))
 
 
 def test_archive_integrity_and_bounds(tmp_path):
@@ -45,6 +48,7 @@ def test_table1(tmp_path):
         encoding="utf-8"
     )
     latex = csv_file.with_suffix(".tex").read_text(encoding="utf-8")
+    assert r"\caption{UE Parameters and FLOPs at 0.8 bpc}" in latex
     assert latex.count(r"\cite{cheng2026variable}") == 2
     assert "D10/F200" in latex and "D20/F200" in latex
     assert [r["total_UE_GFLOPs"] for r in values] == [
@@ -56,7 +60,9 @@ def test_table1(tmp_path):
         "0.1073",
         "0.1414",
     ]
-    rows = json.loads(trace.read_text(encoding="utf-8"))["rows"]
+    detail = json.loads(trace.read_text(encoding="utf-8"))
+    assert detail["bpc"] == 0.8 and detail["bits_per_report"] == 819.2
+    rows = detail["rows"]
     assert [r["ue_parameters"] for r in rows] == [
         2113664,
         4227328,
@@ -67,15 +73,39 @@ def test_table1(tmp_path):
         2822348,
     ]
     nmse = {r["key"]: r["operating_point"]["nmse_db"] for r in rows}
-    assert round(nmse["gm256"] - nmse["ra64"], 2) == 2.82
-    assert round(nmse["gm256"] - nmse["ra128"], 2) == 3.45
+    assert round(nmse["gm256"] - nmse["ra64"], 2) == 2.81
+    assert round(nmse["gm256"] - nmse["ra128"], 2) == 3.43
     assert round(nmse["full10"] - nmse["ra128"], 2) == 14.09
-    assert round(nmse["full20"] - nmse["ra128"], 2) == 11.32
+    assert round(nmse["full20"] - nmse["ra128"], 2) == 11.44
+    assert round(nmse["full10"] - nmse["full20"], 2) == 2.65
+
+
+def test_shared_operating_point(tmp_path):
+    """Cross-check Fig. 1 in bpc against the Table I calculation in coded bits."""
+    _, trace = reproduce_table1.export(tmp_path / "indoor.csv")
+    rows = json.loads(trace.read_text(encoding="utf-8"))["rows"]
+    rates = (tmp_path / "indoor_rates.csv").read_text(encoding="utf-8")
+    assert rates == CSV_PATH.with_name("table1_rates.csv").read_text(encoding="utf-8")
+    comparison = list(csv.DictReader(rates.splitlines()))
+    assert len(comparison) == len(rows) == 7
+    figure = summary(load_curves())
+    for item, row in zip(comparison, rows):
+        key = row["key"]
+        assert item["scheme"] == row["scheme"]
+        assert float(item["bpc"]) == 0.8 and float(item["avg_bits"]) == 819.2
+        lo, hi = float(item["lower_bits"]), float(item["upper_bits"])
+        assert lo < MEAN_BITS < hi
+        assert float(item["upper_weight"]) == pytest.approx((MEAN_BITS - lo) / (hi - lo))
+        assert float(item["nmse_db"]) == pytest.approx(figure["NMSE_dB_at_0.8_bpc"][key])
+        for ra in ("ra64", "ra128"):
+            gains = figure[f"{ra}_gain_dB_at_0.8_bpc"]
+            if key in gains:
+                assert float(item[f"{ra}_gain_db"]) == pytest.approx(gains[key])
 
 
 @pytest.mark.parametrize(
     "key, calls, bounds, db",
-    [("full10", 10, (712, 896), -17.51), ("full20", 20, (760, 848), -20.28)],
+    [("full10", 10, (712, 896), -17.81), ("full20", 20, (760, 848), -20.45)],
 )
 def test_csicogen_prefixes_and_costs(key, calls, bounds, db):
     trace = csi.profile(calls)
@@ -85,12 +115,12 @@ def test_csicogen_prefixes_and_costs(key, calls, bounds, db):
     assert sum(costs["network"].values()) == 4097 + calls * 1_384_432_242
     assert sum(costs["sampler"].values()) == 210_124_800 + 3_263_799
     indoor = load_curves()
-    assert round(interpolate(indoor["ra128"], 800 / 1024), 2) == -31.60
+    assert round(interpolate(indoor["ra128"], COMPARISON_BPC), 2) == -31.90
     points = indoor[key]
     assert [r["setting"] for r in points] == trace["prefix_lengths"]
-    a, b, weight = bracket(points, 800, "bits")
+    a, b, weight = bracket(points, MEAN_BITS, "bits")
     assert (a["bits"], b["bits"]) == bounds and 0 < weight < 1
-    assert round(interpolate(points, 800 / 1024), 2) == db
+    assert round(interpolate(points, COMPARISON_BPC), 2) == db
     with pytest.raises(ValueError):
         interpolate(points, 1.57)
 

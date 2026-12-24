@@ -1,4 +1,4 @@
-# CsiCoGen UE cost at 800 coded bits per CSI
+# CsiCoGen UE cost at 0.8 bpc
 
 [Cheng et al.](https://doi.org/10.1109/LWC.2026.3733036) provide the [official code](https://github.com/CsiCoGen/CsiCoGen/tree/448713ebbab54c42f182bec719be03be2a7137ae). The two configurations use the same full-size indoor denoiser. In [main.py](https://github.com/CsiCoGen/CsiCoGen/blob/448713ebbab54c42f182bec719be03be2a7137ae/main.py#L17-L50), passing `--mode CsiCoGen --timesteps 200 --denoiser-calls D` with D equal to 10 or 20 sets the denoising schedule, keeps all 200 feedback steps and selects DDIM with η = 1. The model predicts the clean sample directly, with clipping disabled.
 
@@ -6,14 +6,16 @@
 
 The [encoder](https://github.com/CsiCoGen/CsiCoGen/blob/448713ebbab54c42f182bec719be03be2a7137ae/modules/csicogen_codec.py#L198-L265) calls the network once per denoising anchor. The anchors are the rounded, equally spaced points from 199 to 0 inclusive. Each anchor prediction is reused until the next anchor. The inner loop computes all 200 indices, including a search at t = 0. At this last step the [DDIM update](https://github.com/CsiCoGen/CsiCoGen/blob/448713ebbab54c42f182bec719be03be2a7137ae/modules/csicogen_codec.py#L163-L185) returns the clean prediction immediately. Only the first 199 indices affect reconstruction.
 
-The receiver's clean prediction at anchor t requires the first L = 199 − t indices, giving 9 measured nonempty prefixes for D10/F200 and 19 for D20/F200. Each uniformly arithmetic-coded packet uses 8L + 8 bits including termination and byte padding. Both ends know L at the selected operating point. There is no extra header. The 800-bit point corresponds to L = 99, between two measured prefixes in each configuration. NMSE in dB is linearly interpolated against coded bits per CSI. No 99-index observation or early stop is assumed.
+The receiver's clean prediction at anchor t requires the first L = 199 − t indices, giving 9 measured nonempty prefixes for D10/F200 and 19 for D20/F200. Each uniformly arithmetic-coded packet uses 8L + 8 bits including termination and byte padding. Both ends know L at the selected operating point. There is no extra header.
 
-| Configuration | Bracketing L | Bracketing bits | NMSE at 800 bits | RA-NTC K=128 gain |
+At 1,024 complex coefficients per CSI report, 0.8 bpc corresponds to 819.2 coded bits per report on average. We interpolate NMSE in dB linearly between the two [measured rates](../indoor.csv) bracketing 0.8 bpc for each method. The UE cost includes all 200 searches regardless of the transmitted prefix.
+
+| Configuration | Bracketing L | Bracketing bits | NMSE at 0.8 bpc | RA-NTC K=128 gain |
 |---|---:|---:|---:|---:|
-| CsiCoGen (D10/F200) | 88, 111 | 712, 896 | −17.51 dB | 14.09 dB |
-| CsiCoGen (D20/F200) | 94, 105 | 760, 848 | −20.28 dB | 11.32 dB |
+| CsiCoGen (D10/F200) | 88, 111 | 712, 896 | −17.81 dB | 14.09 dB |
+| CsiCoGen (D20/F200) | 94, 105 | 760, 848 | −20.45 dB | 11.44 dB |
 
-RA-NTC with K = 128 achieves −31.60 dB at 800 bits (0.78125 bpc). Differences use the unrounded interpolated values.
+For RA-NTC with K = 128, interpolation between 714.9412 and 970.8740 coded bits per report gives −31.90 dB at 0.8 bpc. Differences use the unrounded interpolated values.
 
 ## Operation counts
 

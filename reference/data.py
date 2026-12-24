@@ -5,6 +5,9 @@ from pathlib import Path
 
 
 CSV_PATH = Path(__file__).with_name("indoor.csv")
+COMPARISON_BPC = 0.8
+COMPLEX_DIMENSIONS = 1024
+MEAN_BITS = COMPARISON_BPC * COMPLEX_DIMENSIONS
 COUNTS = {
     "full10": 9,
     "full20": 19,
@@ -38,7 +41,7 @@ def load_curves(path=CSV_PATH):
                 row[field] = float(row[field])
                 if not math.isfinite(row[field]):
                     raise ValueError(f"Invalid {field} for {key}")
-            if row["bits"] < 0 or abs(row["bits"] / 1024 - row["bpc"]) > 1e-10:
+            if row["bits"] < 0 or abs(row["bits"] / COMPLEX_DIMENSIONS - row["bpc"]) > 1e-10:
                 raise ValueError(f"Inconsistent rate for {key}")
             if is_csi and row["bits"] != 8 * (row["setting"] + 1):
                 raise ValueError(f"Invalid prefix length for {key}")
@@ -87,11 +90,17 @@ def summary(curves):
         return interpolate(curves[k], rate)
 
     rates = {k: interpolate(curves[k], -42.2, "nmse_db", "bpc") for k in ("rd_wo", "ra128")}
-    at800 = {k: nmse(k, 800 / 1024) for k in ("ra128", "full10", "full20")}
+    baselines = ("gm128", "gm256", "ntc", "full10", "full20")
+    at_rate = {k: nmse(k, COMPARISON_BPC) for k in (*baselines, "ra64", "ra128")}
     return {
-        "NMSE_dB_at_800_bits": at800,
-        "ra128_gain_dB_at_800_bits": {
-            k: at800[k] - at800["ra128"] for k in ("full10", "full20")
+        "comparison_bpc": COMPARISON_BPC,
+        "mean_bits_per_report": MEAN_BITS,
+        f"NMSE_dB_at_{COMPARISON_BPC:g}_bpc": at_rate,
+        f"ra64_gain_dB_at_{COMPARISON_BPC:g}_bpc": {
+            k: at_rate[k] - at_rate["ra64"] for k in baselines
+        },
+        f"ra128_gain_dB_at_{COMPARISON_BPC:g}_bpc": {
+            k: at_rate[k] - at_rate["ra128"] for k in baselines
         },
         "source": "Archived COST2100 indoor arithmetic-coded measurements",
         "joint_gain_dB_at_1.2_bpc": nmse("naive", 1.2) - nmse("map_wo", 1.2),

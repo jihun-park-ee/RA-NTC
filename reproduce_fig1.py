@@ -174,7 +174,9 @@ def export(output):
     curves = load_curves()
     render(curves, output, refs)
     metrics = summary(curves)
-    (output / "summary.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    with (output / "summary.json").open("w", encoding="utf-8", newline="\n") as stream:
+        json.dump(metrics, stream, indent=2)
+        stream.write("\n")
     return metrics
 
 

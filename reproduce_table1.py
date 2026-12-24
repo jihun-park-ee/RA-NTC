@@ -1,16 +1,16 @@
-"""Rebuild TVT Table I at 800 coded bits per report from the archived indoor runs."""
+"""Rebuild TVT Table I at the same indoor comparison rate as Fig. 1."""
 
 import argparse
 import csv
 import json
 from pathlib import Path
 
+from reference.data import COMPARISON_BPC as RATE, MEAN_BITS as BITS
 from reference.data import bracket, interpolate, load_curves
 from reference.ue_cost import ntc, refiner, csi
 
-S, M, BITS = 16, 128, 800
+S, M = 16, 128
 N = S * M
-RATE = BITS / (N // 2)
 GROUPS = ("network", "gmtc", "refiner", "sampler")
 SCHEMES = {
     "gm128": ("GMTC, K=128", 128),
@@ -117,10 +117,11 @@ def tex(rows):
                  full10=r"CsiCoGen (D10/F200)~\cite{cheng2026variable}",
                  full20=r"CsiCoGen (D20/F200)~\cite{cheng2026variable}",
                  ra64="RA-NTC, $K{=}64$", ra128="RA-NTC, $K{=}128$")
-    lines = [r"""\begin{table}[t]
-\centering
-\caption{UE Parameters and FLOPs at 800 Bits per CSI Sample}
-\label{tab:complexity}
+    lines = [
+        r"\begin{table}[t]",
+        r"\centering",
+        rf"\caption{{UE Parameters and FLOPs at {RATE:g} bpc}}",
+        r"""\label{tab:complexity}
 \vspace{-2mm}
 \fontsize{7.25pt}{8.7pt}\selectfont
 \renewcommand{\arraystretch}{1.08}
@@ -130,7 +131,8 @@ def tex(rows):
 & Params. & \multicolumn{5}{c}{UE GFLOPs per CSI} \\
 \cmidrule(lr){3-7}
 Scheme & (M) & Network & GMTC & Refiner & Sampler & Total \\
-\midrule"""]
+\midrule""",
+    ]
     for row in rows:
         key = row["key"]
         parts = [row["ue_flops"][g] for g in GROUPS] + [row["total_ue_flops"]]
@@ -140,11 +142,34 @@ Scheme & (M) & Network & GMTC & Refiner & Sampler & Total \\
     return "\n".join(lines)
 
 
+def write_rates(output, rows, gains):
+    """Keep the measured bounds and full-precision comparisons beside the rounded table."""
+    with output.open("w", encoding="utf-8", newline="") as fp:
+        writer = csv.writer(fp, lineterminator="\n")
+        writer.writerow([
+            "scheme", "bpc", "avg_bits", "lower_bits", "upper_bits", "upper_weight",
+            "nmse_db", "total_UE_GFLOPs", "ra64_gain_db", "ra128_gain_db",
+        ])
+        for row in rows:
+            point = row["operating_point"]
+            lo, hi = point["bracket"]
+            writer.writerow([
+                row["scheme"], RATE, BITS, lo["bits"], hi["bits"], point["upper_weight"],
+                point["nmse_db"], row["total_ue_flops"] / 1e9,
+                gains["ra64"][row["key"]], gains["ra128"][row["key"]],
+            ])
+
+
 def export(output):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     rows = compute()
     nmse = {r["key"]: r["operating_point"]["nmse_db"] for r in rows}
+    gains = {
+        ra: {key: value - nmse[ra] for key, value in nmse.items()}
+        for ra in ("ra64", "ra128")
+    }
+    write_rates(output.with_name(output.stem + "_rates.csv"), rows, gains)
     trace = output.with_name(output.stem + "_trace.json")
     trace.write_text(
         json.dumps(
@@ -153,10 +178,7 @@ def export(output):
                 bits_per_report=BITS,
                 bpc=RATE,
                 nmse_db=nmse,
-                nmse_reduction_db={
-                    ra: {key: value - nmse[ra] for key, value in nmse.items()}
-                    for ra in ("ra64", "ra128")
-                },
+                nmse_reduction_db=gains,
                 rows=rows,
             ),
             indent=2,
@@ -193,4 +215,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for path in export(args.output):
         print(path)
+    print(args.output.with_name(args.output.stem + "_rates.csv"))
     print(args.output.with_suffix(".tex"))
