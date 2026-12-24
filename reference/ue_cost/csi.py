@@ -1,13 +1,15 @@
-"""Full CsiCoGen T100 and T200 encoders. Each MAC counts as two FLOPs."""
+"""CsiCoGen D/F encoder for Table I. See README.md for source and cost conventions."""
 
 K, SIDE, CHANNELS = 256, 32, 2
 WIDTH, BLOCKS, EVERY, HEADS, GROUPS = 96, 4, 4, 4, 8
 PITCH = 4
 N = CHANNELS * SIDE**2
+FEEDBACK = 200
+CALLS = {"full10": 10, "full20": 20}
 
 
 def csicogen():
-    """Both full CsiCoGen denoisers use one attention layer at 8 x 8."""
+    """Both schedules use the same full-size denoiser with attention at 8 x 8."""
     c, blocks, points = 96, 4, 8 * 8
     params = {
         "time_embedding": 2 * (c + 1) * c,
@@ -23,16 +25,29 @@ def csicogen():
     return params, denoiser
 
 
-def _batch(batch, steps):
-    """Count the encoder's explicit operations for a complete batch."""
-    if not isinstance(batch, int) or batch < 1:
-        raise ValueError("Expected a positive integer batch size")
-    if not isinstance(steps, int) or steps not in (100, 200):
-        raise ValueError("The two released DDPM profiles have 100 or 200 steps")
-    # make_infer_schedules returns the same full list for both schedules.
-    # encode_indices runs to t=0 regardless of the prefix length at the receiver.
-    schedule = tuple(range(steps - 1, -1, -1))
-    denoises = searches = updates = len(schedule)
+def profile(calls):
+    """Mirror make_infer_schedules and iter_feedback_blocks in csicogen_codec.py."""
+    if not isinstance(calls, int) or calls not in CALLS.values():
+        raise ValueError("Expected 10 or 20 denoiser calls for F=200")
+    # Same grid as rint(linspace(0, F-1, D))[::-1]. Neither D has half-ties.
+    anchors = [round(i * (FEEDBACK - 1) / (calls - 1)) for i in reversed(range(calls))]
+    blocks = [range(a, b, -1) for a, b in zip(anchors, anchors[1:] + [-1])]
+    feedback = [t for block in blocks for t in block]
+    assert feedback == list(reversed(range(FEEDBACK)))
+    return {
+        "schedule": anchors,
+        "denoiser_calls": len(blocks),
+        "searches_per_call": [len(block) for block in blocks],
+        "searches": len(feedback),
+        "ddim_eta": 1.0,
+        "ddim_updates": sum(t > 0 for t in feedback),
+        "prefix_lengths": [FEEDBACK - 1 - t for t in anchors[1:]],
+    }
+
+
+def _network(denoises):
+    """Count one report, including standardization once before the outer loop."""
+    batch = 1
     pixel = SIDE**2
     c = WIDTH
     hidden = pixel * c
@@ -41,7 +56,7 @@ def _batch(batch, steps):
     tokens = (SIDE // PITCH) ** 2
     layers = BLOCKS // EVERY
     norms = 2 * BLOCKS + layers + 1
-    # Per forward pass, summed over the whole batch, then repeated T times.
+    # Per forward pass, summed over the whole batch, then repeated D times.
     f = {}
     parameters = 0
 
@@ -87,22 +102,29 @@ def _batch(batch, steps):
     # (x-mean)/(std+1e-7) with one scalar addition shared by the batch.
     network["input.standardize"] = 2 * batch * N + 1
 
-    # encode_indices computes the subtraction INSIDE the feedback loop.
-    # Both profiles use the DDPM path even at t=0. The final noise is masked,
-    # but q_posterior and p_sample_with_index still evaluate all terms.
-    # At 800 bits per sample, the UE transmits the first 99 indices.
-    search = {
-        "search.residual": batch * searches * N,
-        "search.score_mac": batch * searches * 2 * K * N,
-        "ddpm.posterior_mean": batch * updates * 3 * N,
-        "ddpm.noise_scale": batch * updates * 3,
-        "ddpm.update": batch * updates * 2 * N,
+    return network
+
+
+def _sampler(path):
+    # One residual and a dense codebook search per feedback step. At t=0
+    # the search still runs, but ddim_sample_with_index returns x0 immediately.
+    searches, updates = path["searches"], path["ddim_updates"]
+    terms = {
+        "search.residual": searches * N,
+        "search.score_mac": searches * 2 * K * N,
+        # predict_noise_from_start uses a scalar clamp and three vector ops.
+        "ddim.predict_noise": updates * (1 + 3 * N),
+        "ddim.ratio": updates * 3,
+        "ddim.sigma": updates * 7,
+        "ddim.direction": updates * 5,
+        # sqrt(alpha_prev) and three products plus two sums per coordinate.
+        "ddim.update": updates * (1 + 5 * N),
     }
-    assert search["search.score_mac"] == batch * steps * 1048576
-    assert sum(search.values()) == batch * steps * 1060867
-    return {"network": network, "sampler": search}
+    assert sum(terms.values()) == FEEDBACK * (N + 2 * K * N) + (FEEDBACK - 1) * (8 * N + 17)
+    return terms
 
 
-def count(steps):
-    """Disjoint scalar operation counts for one report and one complete UE encode."""
-    return _batch(1, steps)
+def count(calls):
+    """Online cost of the full UE encode, independent of the transmitted prefix."""
+    path = profile(calls)
+    return {"network": _network(path["denoiser_calls"]), "sampler": _sampler(path)}

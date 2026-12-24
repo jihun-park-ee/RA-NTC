@@ -13,19 +13,23 @@ python reproduce_table1.py --output results/table1.csv
 
 The figure script writes `RDplot.pdf`, `RDplot.png` and `summary.json`. It plots
 all measured points as connected lines, with a subset marked to reduce overlap.
-The PDF in the manuscript was rendered with Matplotlib 3.10.9. Other versions
-and fonts may produce slight changes in text spacing.
+The main axes cover 0.4–2.25 bpc and −48.8 to −8.7 dB. The inset covers
+1.905–2.235 bpc and −47.9 to −43.1 dB. Each line ends at the last measurement.
+The manuscript uses a vector PDF rendered with Matplotlib 3.10.9 and STIX
+fonts. Both plots and numerical comparisons use straight lines between
+adjacent points.
 
 The table script uses only the Python standard library. It computes FLOPs and
 parameters from the network dimensions, the measured rates and the quantizer
-counts. It writes the rounded table and `table1_trace.json`, which includes
+counts. It writes the [rounded table](../reference/table1.csv) as CSV, the equivalent
+LaTeX table in `table1.tex` and `table1_trace.json`, which includes
 unrounded costs by operation, parameter counts, bracketing measurements, weights
 for interpolation, and NMSE at 800 bits per report. Zero denotes an absent term.
 The measured curves do not depend on the operation count model.
 
 ## Reading the measurements
 
-[The CSV](../reference/indoor.csv) has 136 operating points over ten curves.
+[The CSV](../reference/indoor.csv) has 141 operating points over ten curves.
 Each nonzero-rate point summarizes 20,000 indoor samples. The GMTC zero-rate
 anchor represents the all-zero reconstruction with no message. The two
 refined curves and the unrefined RD curve include base-only anchors.
@@ -33,7 +37,7 @@ refined curves and the unrefined RD curve include base-only anchors.
 | Keys | Experiment | Meaning of `setting` |
 | --- | --- | --- |
 | `ntc` | NTC Multi-Rate [3] | Quantization level |
-| `full100`, `full200` | CsiCoGen [4], full T100 and T200 | Number of transmitted indices |
+| `full10`, `full20` | CsiCoGen (D10/F200) and CsiCoGen (D20/F200) [4] | Number of transmitted indices |
 | `gm128`, `gm256` | Standalone GMTC [7] | Target total rate in bpc |
 | `naive` | Pretrained NTC and independently fitted GMTC with MAP selection | Residual budget in bpc |
 | `map_wo`, `rd_wo` | Same jointly learned K=128 model with MAP or RD selection, refinement disabled | Residual budget in bpc |
@@ -78,15 +82,31 @@ in 16 segments of 128 real coordinates and refines the four leading candidates
 per segment. Only the selected component incurs quantization. The UE cost files
 in [reference/ue_cost](../reference/ue_cost) implement the operation counts.
 Variable costs use interpolation against measured bits at 800 bits, or
-0.78125 bpc. CsiCoGen executes its complete 100 or 200 encoder steps with
-a 256-entry codebook. At this rate, both runs send 99 indices. The comparison
-adds uniform arithmetic coding, termination and alignment for eight bits
-beyond the 792 index bits. The operating point is shared. An encoder stopping
-at the transmitted prefix could use fewer FLOPs. Codebooks generated from
-the shared seed are excluded from learned parameters.
+0.78125 bpc. The [UE accounting notes](../reference/ue_cost/README.md)
+give the execution path and FLOP terms, including an optional check
+against the official CsiCoGen encoder.
+
+### Indoor comparison at 800 coded bits per CSI
+
+| Scheme | Bracket in bits | NMSE (dB) | UE GFLOPs | Gain of RA-NTC K=128 (dB) |
+| --- | ---: | ---: | ---: | ---: |
+| CsiCoGen (D10/F200) | 712–896 | −17.51 | 14.0577 | 14.09 |
+| CsiCoGen (D20/F200) | 760–848 | −20.28 | 27.9020 | 11.32 |
+| RA-NTC, K=128 | 714.9412–970.8740 | −31.60 | 0.1414 | — |
+
+The values at 800 bits are interpolated. Both CsiCoGen configurations
+compute all 200 indices before transmitting a prefix. The packet length
+is `8L + 8` bits for `L` indices, including arithmetic termination and byte
+padding. The measured prefixes around 800 bits are 88 and 111 for D10/F200
+and 94 and 105 for D20/F200. The two schedules use the same indoor model. Increasing the denoiser calls from 10 to 20 improves NMSE by
+2.77 dB at an additional 13.8443 GFLOPs per CSI. All differences are
+computed before rounding.
+
+See the [official code, indoor checkpoint and prefix evaluation](csicogen.md)
+for details. Shared codebooks are excluded from the learned parameters.
 
 ## Baseline references in the manuscript
 
 - [3] B. Park, H. Do and N. Lee, “Transformer-based nonlinear transform coding for multi-rate CSI compression in MIMO-OFDM systems,” IEEE ICC, 2025.
-- [4] Y. Cheng et al., [“Variable-length finite-rate CSI feedback with generative priors,”](https://doi.org/10.1109/LWC.2026.3733036) IEEE Wireless Communications Letters, 2026. The [official implementation](https://github.com/CsiCoGen/CsiCoGen/tree/448713ebbab54c42f182bec719be03be2a7137ae) supplied the full DDPM models. Evaluation used the authors' preprocessing and the shared NMSE metric.
+- [4] Y. Cheng et al., [“Variable-length finite-rate CSI feedback with generative priors,”](https://doi.org/10.1109/LWC.2026.3733036) IEEE Wireless Communications Letters, 2026. The [official implementation](https://github.com/CsiCoGen/CsiCoGen/tree/448713ebbab54c42f182bec719be03be2a7137ae) provides the full-size denoiser and the DDIM schedules used here. Evaluation used the authors' preprocessing and the shared NMSE metric.
 - [7] B. Park, Y. Park, C. Park and N. Lee, “Fundamental limits of Gaussian-mixture CSI compression for massive MIMO,” IEEE Transactions on Wireless Communications, 2026.

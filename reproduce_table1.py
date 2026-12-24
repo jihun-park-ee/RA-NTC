@@ -16,13 +16,11 @@ SCHEMES = {
     "gm128": ("GMTC, K=128", 128),
     "gm256": ("GMTC, K=256", 256),
     "ntc": ("NTC Multi-Rate", 0),
-    "full100": ("CsiCoGen (T100)", 0),
-    "full200": ("CsiCoGen (T200)", 0),
+    "full10": ("CsiCoGen (D10/F200)", 0),
+    "full20": ("CsiCoGen (D20/F200)", 0),
     "ra64": ("RA-NTC, K=64", 64),
     "ra128": ("RA-NTC, K=128", 128),
 }
-
-CSI_STEPS = {"full100": 100, "full200": 200}
 
 
 def gmtc(k, key, data):
@@ -58,8 +56,13 @@ def table_row(key, rows):
     sample = {}
     lo, hi, w = bracket(rows, BITS, "bits")
     operating = dict(bracket=[lo, hi], upper_weight=w, nmse_db=interpolate(rows, BITS, "bits"))
-    if key in CSI_STEPS:
-        ops.update(csi.count(CSI_STEPS[key]))
+    if key in csi.CALLS:
+        calls = csi.CALLS[key]
+        path = csi.profile(calls)
+        if [row["setting"] for row in rows] != path["prefix_lengths"]:
+            raise ValueError(f"Measured prefixes do not match the {key} schedule")
+        operating["encoder"] = path
+        ops.update(csi.count(calls))
         par.update(csi.csicogen()[0])
     elif not stand:
         ops["network"] = ntc.count(multi)
@@ -107,10 +110,41 @@ def compute():
     return [table_row(key, curves[key]) for key in SCHEMES]
 
 
+def tex(rows):
+    """Typeset the seven rows with the manuscript citation keys and rounding."""
+    names = dict(gm128=r"GMTC, $K{=}128$~\cite{GMTC}", gm256=r"GMTC, $K{=}256$~\cite{GMTC}",
+                 ntc=r"NTC Multi-Rate~\cite{NTC_CSI}",
+                 full10=r"CsiCoGen (D10/F200)~\cite{cheng2026variable}",
+                 full20=r"CsiCoGen (D20/F200)~\cite{cheng2026variable}",
+                 ra64="RA-NTC, $K{=}64$", ra128="RA-NTC, $K{=}128$")
+    lines = [r"""\begin{table}[t]
+\centering
+\caption{UE Parameters and FLOPs at 800 Bits per CSI Sample}
+\label{tab:complexity}
+\vspace{-2mm}
+\fontsize{7.25pt}{8.7pt}\selectfont
+\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{0.75pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+& Params. & \multicolumn{5}{c}{UE GFLOPs per CSI} \\
+\cmidrule(lr){3-7}
+Scheme & (M) & Network & GMTC & Refiner & Sampler & Total \\
+\midrule"""]
+    for row in rows:
+        key = row["key"]
+        parts = [row["ue_flops"][g] for g in GROUPS] + [row["total_ue_flops"]]
+        values = [f'{row["ue_parameters"]/1e6:.3f}'] + [f"{p/1e9:.4f}" if p else "--" for p in parts]
+        lines.extend([names[key], "& " + " & ".join(values) + r" \\"])
+    lines.extend([r"\bottomrule", r"\end{tabular*}", r"\vspace{-3mm}", r"\end{table}", ""])
+    return "\n".join(lines)
+
+
 def export(output):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     rows = compute()
+    nmse = {r["key"]: r["operating_point"]["nmse_db"] for r in rows}
     trace = output.with_name(output.stem + "_trace.json")
     trace.write_text(
         json.dumps(
@@ -118,6 +152,11 @@ def export(output):
                 source="Archived COST2100 indoor measurements",
                 bits_per_report=BITS,
                 bpc=RATE,
+                nmse_db=nmse,
+                nmse_reduction_db={
+                    ra: {key: value - nmse[ra] for key, value in nmse.items()}
+                    for ra in ("ra64", "ra128")
+                },
                 rows=rows,
             ),
             indent=2,
@@ -144,6 +183,7 @@ def export(output):
                 [row["scheme"], f"{row['ue_parameters']/1e6:.3f}"]
                 + [f"{v/1e9:.4f}" for v in parts + [row["total_ue_flops"]]]
             )
+    output.with_suffix(".tex").write_text(tex(rows), encoding="utf-8")
     return output, trace
 
 
@@ -153,3 +193,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for path in export(args.output):
         print(path)
+    print(args.output.with_suffix(".tex"))

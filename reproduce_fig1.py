@@ -6,13 +6,13 @@ from pathlib import Path
 from reference.data import load_curves, summary
 
 # Citation numbers in the TVT manuscript. The legend follows citation order.
-refs = {"ntc": 3, "full100": 4, "full200": 4, "gm128": 7, "gm256": 7}
+refs = {"ntc": 3, "full10": 4, "full20": 4, "gm128": 7, "gm256": 7}
 spec = [
     ("gm128", r"GMTC, $K=128$", "#3396c6", (0, (4, 2)), "s", 3.15),
     ("gm256", r"GMTC, $K=256$", "#134f92", (0, (4, 1.7)), "v", 3.6),
     ("ntc", r"NTC Multi-Rate", "#c9520e", (0, (4.0, 1.55, 0.8, 1.55)), "o", 2.85),
-    ("full100", r"CsiCoGen (T100)", "#af1d52", (0, (4.0, 1.3, 0.8, 1.3)), ">", 3.5),
-    ("full200", r"CsiCoGen (T200)", "#096c79", (0, (1.9, 1.4)), "<", 3.5),
+    ("full10", r"CsiCoGen (D10/F200)", "#a91b53", (0, (5.4, 2.25)), ">", 3.15),
+    ("full20", r"CsiCoGen (D20/F200)", "#056977", (0, (1.0, 1.75)), "h", 2.9),
     ("naive", r"NTC-GMTC (naïve), $K=128$", "#666666", (0, (0.8, 1.7)), "^", 3.45),
     ("map_wo", r"RA-NTC w/o refiner (MAP), $K=128$", "#c07808", (0, (4.7, 1.75)), "D", 3.32),
     (
@@ -28,7 +28,7 @@ spec = [
 ]
 
 
-def export(output):
+def render(curves, output, refs):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -37,16 +37,16 @@ def export(output):
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    curves = load_curves()
     plt.rcParams.update(
         {
             "font.family": "serif",
-            "font.serif": ["Times New Roman", "STIXGeneral"],
+            "font.serif": ["STIXGeneral"],
             "font.size": 7.5,
             "mathtext.fontset": "stix",
             "axes.linewidth": 0.52,
             "axes.labelsize": 8.2,
             "axes.axisbelow": True,
+            "path.simplify": False,
             "xtick.direction": "in",
             "ytick.direction": "in",
             "xtick.major.width": 0.5,
@@ -72,10 +72,11 @@ def export(output):
         sel = list(range(len(r)))
         if key == "ntc":
             sel = [5, 9, 13, 16, 20, 24, 27, 30, 32, 34, 35]
-        if key == "full100":
-            sel.remove(len(r) - 2)  # Retain both endpoint measurements in the line.
-        if key == "full200":
-            sel = [1, 3, 5, 7, 8, 9, 10, 11, 12, 13, 14]
+        # Use measured prefixes only. Stagger markers and show both final snapshots.
+        if key == "full10":
+            sel = list(range(2, len(r)))
+        if key == "full20":
+            sel = list(range(4, len(r), 2))
         if key in ("map_wo", "rd_wo", "ra64", "ra128"):
             # Retain every point in the polyline and stagger markers on close curves.
             visible = [i for i, x0 in enumerate(x) if 0.4 <= x0 <= 2.25]
@@ -92,12 +93,12 @@ def export(output):
             ls=style,
             color=c,
             label=label,
-            lw={"ra128": 1.22, "ra64": 1.07}.get(key, 0.80),
+            lw={"ra128": 1.22, "ra64": 1.07, "full10": 0.82, "full20": 0.86}.get(key, 0.80),
             marker=m,
             markevery=sel,
             markersize=ms,
             markeredgewidth=0.75,
-            markerfacecolor=c if key == "ra128" else "white",
+            markerfacecolor=c if key in ("ra128", "full20") else "white",
             markeredgecolor=c,
         )
     a.set(xlim=(0.4, 2.25), ylim=(-48.8, -8.7))
@@ -113,18 +114,23 @@ def export(output):
         [lines[i] for i in order],
         [labels[i] for i in order],
         loc="upper right",
-        fontsize=6.65,
-        handlelength=2.10,
+        fontsize=6.14,
+        handlelength=2.00,
         handleheight=0.60,
-        handletextpad=0.42,
+        handletextpad=0.34,
         borderaxespad=0.30,
-        labelspacing=0.025,
+        labelspacing=0.045,
         borderpad=0.27,
         edgecolor="#a4a4a4",
         facecolor="white",
         fancybox=False,
     )
     leg.get_frame().set_linewidth(0.43)
+    f.canvas.draw()
+    box = leg.get_window_extent().transformed(a.transData.inverted())
+    for line in lines:
+        if line.get_path().intersects_bbox(box, filled=False):
+            raise ValueError(f"Legend overlaps {line.get_label()}")
     # Expand the high-rate region including both selectors.
     zoom = a.inset_axes([0.065, 0.065, 0.315, 0.229], zorder=7)
     zoom.set(xlim=(1.905, 2.235), ylim=(-47.9, -43.1))
@@ -158,9 +164,15 @@ def export(output):
             x, y, color=c, ls=style, lw={"ra128": 1.04, "ra64": 0.92}.get(key, 0.73), **mark
         )
 
-    for ext in ("pdf", "png"):
-        f.savefig(output / f"RDplot.{ext}", dpi=300 if ext == "png" else 600)
+    f.savefig(output / "RDplot.pdf", dpi=600, metadata={"CreationDate": None})
+    f.savefig(output / "RDplot.png", dpi=300)
     plt.close(f)
+
+
+def export(output):
+    output = Path(output)
+    curves = load_curves()
+    render(curves, output, refs)
     metrics = summary(curves)
     (output / "summary.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     return metrics

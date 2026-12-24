@@ -5,7 +5,7 @@ Jihun Park, Bumsu Park, Namyoon Lee, and Yo-Seb Jeon
 
 This repository accompanies the TVT Correspondence manuscript. It contains a
 trainable PyTorch implementation, an arithmetic encoder and decoder, and the
-measurements used to draw the indoor rate–distortion curves.
+COST2100 indoor measurements used in Fig. 1 and Table I.
 
 RA-NTC sends a compact neural reconstruction of the channel, then encodes
 the residual in a Gaussian mixture of KLT bases. The encoder compares the
@@ -88,10 +88,11 @@ python reproduce_fig1.py
 python reproduce_table1.py
 ~~~
 
-The scripts create `results/fig1/RDplot.pdf`, `RDplot.png`, a summary,
-`results/table1.csv` and a calculation trace. They read the fixed
-[archived data](reference/indoor.csv). They do not substitute archived
-measurements for a new model's outputs.
+The scripts read the [indoor measurements](reference/indoor.csv) and generate
+`results/fig1/RDplot.pdf`, a PNG preview, a numerical summary,
+`results/table1.csv`, a LaTeX table and a calculation trace.
+See the [CsiCoGen evaluation protocol](docs/csicogen.md) for the official
+code, indoor checkpoint and arithmetic-coded prefix lengths.
 
 | Check from the manuscript | Computed from archived measurements |
 | --- | ---: |
@@ -99,6 +100,8 @@ measurements for a new model's outputs.
 | RD selection gain over MAP at 0.4 bpc, same K=128 model without refinement | 2.97 dB |
 | Rate at −42.2 dB, K=128 before and after refinement | 1.718 → 1.628 bpc |
 | NMSE at 2.2 bpc, K=128 with refinement | −47.35 dB |
+| RA-NTC K=128 over CsiCoGen (D10/F200) at 800 bits | 14.09 dB |
+| RA-NTC K=128 over CsiCoGen (D20/F200) at 800 bits | 11.32 dB |
 
 These values use interpolation between adjacent measurements within the
 common rate or distortion range. See [results and baseline sources](docs/results.md).

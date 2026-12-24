@@ -6,8 +6,8 @@ from pathlib import Path
 
 CSV_PATH = Path(__file__).with_name("indoor.csv")
 COUNTS = {
-    "full100": 8,
-    "full200": 15,
+    "full10": 9,
+    "full20": 19,
     "gm128": 11,
     "gm256": 11,
     "ntc": 38,
@@ -26,7 +26,7 @@ def load_curves(path=CSV_PATH):
             key = row["key"]
             if key not in COUNTS:
                 raise ValueError(f"Unknown curve {key!r}")
-            is_csi = key in ("full100", "full200")
+            is_csi = key in ("full10", "full20")
             expected = "uniform_arithmetic" if is_csi else "arithmetic"
             if (
                 row["rate_basis"] != expected
@@ -53,6 +53,11 @@ def load_curves(path=CSV_PATH):
             or len(values) != COUNTS[key]
         ):
             raise ValueError(f"Missing or duplicate operating points for {key}")
+    # Only snapshots on the official DDIM grid are measured.
+    for key, calls in (("full10", 10), ("full20", 20)):
+        expected = [199 - round(199 * i / (calls - 1)) for i in reversed(range(calls - 1))]
+        if [row["setting"] for row in curves[key]] != expected:
+            raise ValueError(f"Unexpected transmitted prefixes for {key}")
     return curves
 
 
@@ -82,7 +87,12 @@ def summary(curves):
         return interpolate(curves[k], rate)
 
     rates = {k: interpolate(curves[k], -42.2, "nmse_db", "bpc") for k in ("rd_wo", "ra128")}
+    at800 = {k: nmse(k, 800 / 1024) for k in ("ra128", "full10", "full20")}
     return {
+        "NMSE_dB_at_800_bits": at800,
+        "ra128_gain_dB_at_800_bits": {
+            k: at800[k] - at800["ra128"] for k in ("full10", "full20")
+        },
         "source": "Archived COST2100 indoor arithmetic-coded measurements",
         "joint_gain_dB_at_1.2_bpc": nmse("naive", 1.2) - nmse("map_wo", 1.2),
         "RD_over_MAP_gain_dB_at_0.4_bpc": nmse("map_wo", 0.4) - nmse("rd_wo", 0.4),
